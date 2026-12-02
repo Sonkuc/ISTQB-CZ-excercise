@@ -1,6 +1,6 @@
 # ISTQB CTFL – procvičování (Czech exam trainer)
 
-A web app for practising the official ISTQB® Certified Tester Foundation Level (CTFL v4.0) sample exams in Czech. It contains every question from sample exams A, B, C and D, with the correct answers and explanations from the official answer sheets. Questions move from "Neumím" (don't know) to "Umím" (know) only after three correct answers in a row.
+A web app for practising the official ISTQB® Certified Tester Foundation Level (CTFL v4.0) sample exams in Czech. It contains every question from sample exams A, B, C and D, with the correct answers and explanations from the official answer sheets. Questions move from "Neumím" (don't know) to "Umím" (know) only after two correct answers in a row.
 
 **▶ Try it online:** https://sonkuc.github.io/ISTQB-CZ-excercise/ *(available once GitHub Pages is enabled)*
 
@@ -13,7 +13,7 @@ A web app for practising the official ISTQB® Certified Tester Foundation Level 
 - **Single and multiple answers:** questions that need two answers say so ("Vyberte DVĚ odpovědi").
 - **Colour feedback:** green = correct, red = wrong, orange = partly correct.
 - **Corrections:** after a mistake you can change your choice and try again, but the correction does not count towards your streak.
-- **Three in a row:** a question moves to *Umím* after three consecutive correct first attempts. A wrong answer in *Umím* moves it back to *Neumím* automatically, and you can also move it back by hand.
+- **Two in a row:** a question moves to *Umím* after two consecutive correct first attempts. A wrong answer in *Umím* moves it back to *Neumím* automatically, and you can also move it back by hand.
 - **Random order:** questions come in random order from the category you are in, with no repeats until all of them have been shown.
 - **Filters:** by sample exam (A–D) and by syllabus chapter or sub-chapter, in any combination.
 - **Explanations:** the official explanation appears when you click *Proč?* (Why?).
