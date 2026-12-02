@@ -93,6 +93,13 @@ input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);flex:none
 .qmeta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:.78rem;margin-bottom:12px}
 .tag{font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--accent)}
 .areatag{background:var(--surface2);border-radius:6px;padding:2px 8px;color:var(--muted);font-weight:600}
+.star{margin-left:auto;border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:4px 11px;cursor:pointer;font-weight:650;font-size:.82rem;color:var(--muted);white-space:nowrap}
+.star:hover{background:var(--surface2)}
+.star.on{background:#fff4c2;border-color:#f5b800;color:#8a5a00}
+body[data-skin="dark"] .star.on{background:#3a2f0a;border-color:#d9a400;color:#ffd75e}
+.star-sm{border:0;background:none;cursor:pointer;font-size:1.1rem;padding:4px 6px;border-radius:8px;line-height:1;filter:grayscale(1);opacity:.45}
+.star-sm.on{filter:none;opacity:1}
+.star-sm:hover{background:var(--surface2)}
 .stem{white-space:pre-line;font-size:1.03rem}
 .stem-img{display:block;max-width:100%;height:auto;margin:4px 0 6px;border-radius:8px;background:#fff}
 body[data-skin="dark"] .stem-img{filter:invert(.9) hue-rotate(180deg)}
@@ -185,7 +192,7 @@ let ALL_SUBS = [];
 
 /* ---------- Stav ---------- */
 let S = null;
-function blank(){ return { prog:{}, cat:'neumim', sets:[...SETS], subs:[...ALL_SUBS], theme:'light', t:0 }; }
+function blank(){ return { prog:{}, cat:'neumim', sets:[...SETS], subs:[...ALL_SUBS], theme:'light', onlyStar:false, t:0 }; }
 function norm(s){ const r = Object.assign(blank(), s||{}); r.prog = Object.assign({}, r.prog||{}); return r; }
 /* Sloučení dvou stavů po jednotlivých otázkách – nikdy nepřepíše novější odpověď starší nebo prázdnou kopií */
 function entryWins(a, b){ // vrací true, pokud a je novější/úplnější než b
@@ -203,7 +210,11 @@ function merge(a, b){
     for(const id in src){ const e = src[id]; if(!e || !(e.right||e.wrong||e.known||e.u)) continue; if((e.u||0) < r.resetAt) continue;
       if(!prog[id] || entryWins(e, prog[id])) prog[id] = Object.assign({}, e); }
   }
-  r.prog = prog; return r;
+  r.prog = prog;
+  const da=a.day, db=b.day;
+  if(da && db){ r.day = da.d===db.d ? {d:da.d, ok:Math.max(da.ok||0,db.ok||0), bad:Math.max(da.bad||0,db.bad||0)} : (da.d>db.d?da:db); }
+  else r.day = da || db || null;
+  return r;
 }
 const progSig = st => JSON.stringify(Object.keys(st.prog).sort().map(k=>[k,st.prog[k]]));
 function readLocal(){ try{ const s = JSON.parse(localStorage.getItem(LS_KEY)); if(s && s.prog) return s; }catch(e){} return null; }
@@ -279,7 +290,9 @@ function P(id){ const p = S.prog[id] || (S.prog[id] = {streak:0, known:false, ri
 function isKnown(id){ return !!(S.prog[id] && S.prog[id].known); }
 
 let view = 'practice';
-let session = {ok:0, bad:0};
+function todayStr(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function dayStats(){ const t=todayStr(); if(!S.day || S.day.d!==t) S.day={d:t, ok:0, bad:0}; return S.day; }
+const session = { inc(k){ dayStats()[k]++; } };
 let cur = null;      // {id, sel:Set, attempts, firstDone, solved, revealed, showExpl, verdict}
 let bag = [];
 let lastShown = null;        // náhodné pořadí bez opakování
@@ -289,7 +302,10 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove('show'),2300); }
 function qLabel(q){ return q.extra ? `Sada A · doplňující ${q.num.slice(1)}` : `Sada ${q.set} · otázka ${q.num}`; }
-function inFilter(q){ return S.sets.includes(q.set) && S.subs.includes(q.sub); }
+function inBase(q){ return S.sets.includes(q.set) && S.subs.includes(q.sub); }
+function isStar(id){ return !!(S.prog[id] && S.prog[id].star); }
+function inFilter(q){ return inBase(q) && (!S.onlyStar || isStar(q.id)); }
+function toggleStar(id){ const p=P(id); p.star=!p.star; p.u=Date.now(); save(); toast(p.star?'⭐ Označeno k procvičení':'Označení zrušeno'); render(); }
 function pool(cat){ return Q.filter(q => inFilter(q) && (cat==='umim' ? isKnown(q.id) : !isKnown(q.id))); }
 function shuffle(a){ for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]];} return a; }
 function dots(n){ let h='<span class="dots">'; for(let i=0;i<NEED;i++) h+=`<span class="dot ${i<n?'on':''}"></span>`; return h+'</span>'; }
@@ -319,11 +335,11 @@ function evaluate(){
   if(!cur.firstDone){
     cur.firstDone = true; p.u = Date.now();
     if(v==='ok'){
-      p.streak++; p.right++; session.ok++;
+      p.streak++; p.right++; session.inc('ok');
       if(!p.known && p.streak>=NEED){ p.known=true; note=`🎉 ${NEED}× za sebou správně`+' – otázka se přesunula do „Umím“.'; toast('Přesunuto do „Umím“'); }
       else if(!p.known) note = `Správně ${p.streak}× za sebou (do „Umím“ chybí ${NEED-p.streak}).`;
     } else {
-      p.streak=0; p.wrong++; session.bad++;
+      p.streak=0; p.wrong++; session.inc('bad');
       if(p.known){ p.known=false; note='Otázka se vrátila do „Neumím“.'; toast('Vráceno do „Neumím“'); }
       else note = 'Série se vynulovala. Můžeš opravit, ale oprava se nepočítá.';
     }
@@ -338,7 +354,7 @@ function evaluate(){
 function reveal(){
   const q = QBY[cur.id], p = P(q.id);
   if(!cur.firstDone){
-    cur.firstDone = true; p.u = Date.now(); p.streak=0; p.wrong++; session.bad++;
+    cur.firstDone = true; p.u = Date.now(); p.streak=0; p.wrong++; session.inc('bad');
     if(p.known){ p.known=false; toast('Vráceno do „Neumím“'); }
     save();
     cur.note = 'Zobrazila sis odpověď bez pokusu – počítá se jako chyba.';
@@ -375,12 +391,14 @@ function filterSummary(){
   if(full.length===chs.length) ch='všechny kapitoly';
   else if(!any.length) ch='žádná kapitola';
   else ch='kap. '+any.map(c=>full.includes(c)?c:c+' (část)').join(', ');
-  return `${sets} · ${ch}`;
+  return `${sets} · ${ch}${S.onlyStar?' · jen ⭐ označené':''}`;
 }
 
 function filterHTML(open){
   const cnt = sub => Q.filter(q=>q.sub===sub && S.sets.includes(q.set)).length;
   let h = `<details class="panel filter" id="filt" ${open?'open':''}><summary><span class="arr">▸</span> Filtr <span class="fsum">– ${esc(filterSummary())}</span></summary>`;
+  const nStar = Q.filter(q=>isStar(q.id)).length;
+  h += `<div class="flabel">Označené</div><div class="chips"><button class="chip ${S.onlyStar?'on':''}" id="onlyStar">⭐ Jen označené <span class="muted small">(${nStar})</span></button></div>`;
   h += `<div class="flabel">Sady</div><div class="chips">`;
   for(const s of SETS){ const n=Q.filter(q=>q.set===s).length; h+=`<button class="chip ${S.sets.includes(s)?'on':''}" data-set="${s}">Sada ${s} <span class="muted small">(${n})</span></button>`; }
   h += `</div><div class="flabel">Kapitoly sylabu</div>
@@ -417,6 +435,7 @@ function bindFilter(){
   });
   det.querySelectorAll('[data-exp]').forEach(b=>b.onclick=(e)=>{ e.preventDefault(); const c=b.dataset.exp; openCh.has(c)?openCh.delete(c):openCh.add(c); render(); });
   $('#chAll').onclick=()=>{ S.subs=[...ALL_SUBS]; changedFilter(); };
+  $('#onlyStar').onclick=()=>{ S.onlyStar=!S.onlyStar; changedFilter(); };
   $('#chNone').onclick=()=>{ S.subs=[]; changedFilter(); };
 }
 function changedFilter(){
@@ -428,21 +447,22 @@ function changedFilter(){
 
 function renderPractice(){
   const nN = pool('neumim').length, nU = pool('umim').length;
-  if(cur && !inFilter(QBY[cur.id])) cur=null;
+  if(cur && !inBase(QBY[cur.id])) cur=null;
   // aktuální otázka musí patřit do zvolené kategorie (pokud se právě nepřesunula vyhodnocením)
   if(cur && !cur.firstDone && (S.cat==='umim') !== isKnown(cur.id)) cur=null;
   if(!cur) nextQuestion();
   let h = `<div class="p-top">
     <div class="tabs"><button class="tab ${S.cat==='neumim'?'active':''}" data-cat="neumim">❓ Neumím (${nN})</button><button class="tab ${S.cat==='umim'?'active':''}" data-cat="umim">✅ Umím (${nU})</button></div>
     <div class="grow"></div>
-    <div class="stats"><span class="pill ok">✓ ${session.ok}</span><span class="pill bad">✗ ${session.bad}</span><span class="pill">dnes zodpovězeno ${session.ok+session.bad}</span></div>
+    <div class="stats"><span class="pill ok">✓ ${dayStats().ok}</span><span class="pill bad">✗ ${dayStats().bad}</span><span class="pill">dnes zodpovězeno ${dayStats().ok+dayStats().bad}</span></div>
   </div>`;
   h += filterHTML(filterOpen);
   if(!cur){
     const msg = S.cat==='umim'
       ? `<div class="big">🌱</div><h3>V „Umím“ zatím nic není</h3><p class="muted">Otázka se sem přesune, až ji ${NEED}× za sebou zodpovíš správně.</p>`
       : (pool('umim').length ? `<div class="big">🏆</div><h3>Ve vybraném filtru umíš všechno!</h3><p class="muted">Přepni na „Umím“ a opakuj, nebo rozšiř filtr.</p>`
-                             : `<div class="big">🔍</div><h3>Filtru neodpovídá žádná otázka</h3><p class="muted">Vyber aspoň jednu sadu a kapitolu.</p>`);
+                             : (S.onlyStar ? `<div class="big">⭐</div><h3>Žádné označené otázky</h3><p class="muted">Otázku označíš tlačítkem „☆ Označit“ na kartě otázky nebo hvězdičkou v seznamu. Filtr „Jen označené“ vypneš ve filtru.</p>`
+                             : `<div class="big">🔍</div><h3>Filtru neodpovídá žádná otázka</h3><p class="muted">Vyber aspoň jednu sadu a kapitolu.</p>`));
     $('#app').innerHTML = h + `<div class="panel empty">${msg}</div>`;
     bindPracticeTop(); return;
   }
@@ -450,7 +470,8 @@ function renderPractice(){
   const anim = lastShown!==cur.id; lastShown=cur.id;
   h += `<div class="qcard ${anim?'anim':''}"><div class="qmeta"><span class="tag">${esc(qLabel(q))}</span>
     <span class="areatag">${q.sub} ${esc(DATA.subs[q.sub])}</span><span class="areatag">${q.lo} · ${q.k}</span>
-    ${isKnown(q.id)?'<span class="areatag" style="color:var(--ok)">umím</span>':''}</div>`;
+    ${isKnown(q.id)?'<span class="areatag" style="color:var(--ok)">umím</span>':''}
+    <button class="star ${isStar(q.id)?'on':''}" id="starBtn" title="Označit otázku, na kterou se chceš víc zaměřit (klávesa S)">${isStar(q.id)?'⭐ Označeno':'☆ Označit'}</button></div>`;
   if(q.imgs.length) h += q.imgs.map(src=>`<img class="stem-img" src="${src}" alt="Zadání otázky">`).join('');
   else h += `<div class="stem">${esc(q.stem)}</div>`;
   h += `<div class="need">${needText(n)}${n>1?' (počet správných odpovědí: '+n+')':''}</div><div class="opts">`;
@@ -481,11 +502,12 @@ function renderPractice(){
     <button class="btn ${cur.firstDone?'primary':''}" id="nextBtn">Další →</button></div>`;
   if(cur.showExpl) h += `<div class="expl"><b>Správná odpověď: ${q.correct.join(', ')}</b>${esc(q.expl)}</div>`;
   h += `<div class="progress"><span>Série správně za sebou ${dots(Math.min(p.streak,NEED))}</span><span>celkem ✓ ${p.right} / ✗ ${p.wrong}</span></div>
-    <div class="kbd">Klávesy: A–E výběr · Enter vyhodnotit / další · P = proč</div></div>`;
+    <div class="kbd">Klávesy: A–E výběr · Enter vyhodnotit / další · P = proč · S = označit ⭐</div></div>`;
   $('#app').innerHTML = h;
   bindPracticeTop();
   document.querySelectorAll('[data-opt]').forEach(b=>b.onclick=()=>toggleOpt(b.dataset.opt));
   $('#evalBtn').onclick=evaluate;
+  $('#starBtn').onclick=()=>toggleStar(q.id);
   $('#revBtn').onclick=reveal;
   $('#whyBtn').onclick=async ()=>{
     if(!cur.firstDone && !(await ask('Zobrazení zdůvodnění před odpovědí prozradí správnou odpověď a počítá se jako chyba. Pokračovat?','Zobrazit'))) return;
@@ -521,7 +543,7 @@ function renderList(){
     const preview = q.stem ? q.stem.split('\n')[0] : '(otázka s tabulkou / obrázkem)';
     h += `<div class="item"><div class="grow"><div class="q">${esc(preview)}</div>
       <div class="meta"><span class="areatag">${esc(qLabel(q))}</span><span>${q.lo}</span><span>${dots(Math.min(p.streak||0,NEED))}</span></div></div>
-      <div class="acts"><button class="btn sm" data-show="${q.id}">Zobrazit</button>${listCat==='umim'?`<button class="btn sm danger" data-back="${q.id}">↩ Neumím</button>`:''}</div></div>`;
+      <div class="acts"><button class="star-sm ${isStar(q.id)?'on':''}" data-star="${q.id}" title="Označit / zrušit označení">⭐</button><button class="btn sm" data-show="${q.id}">Zobrazit</button>${listCat==='umim'?`<button class="btn sm danger" data-back="${q.id}">↩ Neumím</button>`:''}</div></div>`;
   }
   if(!items.length) h += `<div class="panel empty"><div class="big">📭</div><p class="muted">Nic tu není.</p></div>`;
   $('#app').innerHTML = h + `</div>`;
@@ -530,6 +552,7 @@ function renderList(){
   const s=$('#lsearch'); s.oninput=()=>{ listQ=s.value; const pos=s.selectionStart; render(); const n=$('#lsearch'); n.focus(); n.setSelectionRange(pos,pos); };
   document.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>{ moveToUnknown(b.dataset.back); toast('Vráceno do „Neumím“'); render(); });
   const ab=$('#allBack'); if(ab) ab.onclick=async ()=>{ if(!(await ask(`Vrátit ${items.length} otázek do „Neumím“?`,'Vrátit',true))) return; items.forEach(q=>moveToUnknown(q.id)); toast('Vráceno do „Neumím“'); render(); };
+  document.querySelectorAll('[data-star]').forEach(b=>b.onclick=()=>toggleStar(b.dataset.star));
   document.querySelectorAll('[data-show]').forEach(b=>b.onclick=()=>showModal(QBY[b.dataset.show]));
 }
 function showModal(q){
@@ -574,7 +597,7 @@ function renderData(){
     f.text().then(importText).catch(()=>toast('Soubor není platná záloha'));
   };
   }
-  $('#reset').onclick=async ()=>{ if(!(await ask('Opravdu smazat veškerý postup?','Smazat',true))) return; S.prog={}; S.resetAt=Date.now(); save(); cur=null; bag=[]; session={ok:0,bad:0}; toast('Postup vynulován'); render(); };
+  $('#reset').onclick=async ()=>{ if(!(await ask('Opravdu smazat veškerý postup?','Smazat',true))) return; S.prog={}; S.resetAt=Date.now(); save(); cur=null; bag=[]; S.day=null; toast('Postup vynulován'); render(); };
 }
 
 async function importText(t){
@@ -594,6 +617,7 @@ document.addEventListener('keydown', e=>{
     e.preventDefault();
     const ev=$('#evalBtn'); if(ev && !ev.disabled) evaluate(); else if(cur.solved||cur.revealed||cur.firstDone){ nextQuestion(); render(); }
   } else if(k==='p'){ $('#whyBtn').click(); }
+  else if(k==='s'){ toggleStar(cur.id); }
 });
 let tryingCloud = false;
 async function tryCloud(){

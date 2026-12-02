@@ -16,11 +16,13 @@ A web app for practising the official ISTQB® Certified Tester Foundation Level 
 - **Two in a row:** a question moves to *Umím* after two consecutive correct first attempts. A wrong answer in *Umím* moves it back to *Neumím* automatically, and you can also move it back by hand.
 - **Random order:** questions come in random order from the category you are in, with no repeats until all of them have been shown.
 - **Filters:** by sample exam (A–D) and by syllabus chapter or sub-chapter, in any combination.
+- **Starred questions:** mark questions you want to focus on with a star and practise only those (filter *Jen označené*).
+- **Daily counter:** today's correct and wrong answers stay saved when the page is reloaded.
 - **Explanations:** the official explanation appears when you click *Proč?* (Why?).
 - **Tables and diagrams:** questions with tables, state diagrams and charts are shown as images cut from the original PDF, so nothing gets distorted.
 - **Progress overview** per syllabus chapter.
 - **Light and dark mode**, with a responsive layout for desktop and mobile.
-- **Keyboard shortcuts:** A–E selects an answer, Enter evaluates or moves to the next question, P shows the explanation.
+- **Keyboard shortcuts:** A–E selects an answer, Enter evaluates or moves to the next question, P shows the explanation, S stars the question.
 
 ## Getting started
 
