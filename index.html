@@ -186,7 +186,26 @@ let ALL_SUBS = [];
 /* ---------- Stav ---------- */
 let S = null;
 function blank(){ return { prog:{}, cat:'neumim', sets:[...SETS], subs:[...ALL_SUBS], theme:'light', t:0 }; }
-function norm(s){ return Object.assign(blank(), s||{}); }
+function norm(s){ const r = Object.assign(blank(), s||{}); r.prog = Object.assign({}, r.prog||{}); return r; }
+/* Sloučení dvou stavů po jednotlivých otázkách – nikdy nepřepíše novější odpověď starší nebo prázdnou kopií */
+function entryWins(a, b){ // vrací true, pokud a je novější/úplnější než b
+  const ua=a.u||0, ub=b.u||0; if(ua!==ub) return ua>ub;
+  return ((a.right||0)+(a.wrong||0)) >= ((b.right||0)+(b.wrong||0));
+}
+function merge(a, b){
+  if(!b) return norm(a); if(!a) return norm(b);
+  const newer = (a.t||0) >= (b.t||0) ? a : b;
+  const r = norm(newer);
+  r.resetAt = Math.max(a.resetAt||0, b.resetAt||0);
+  r.t = Math.max(a.t||0, b.t||0);
+  const prog = {};
+  for(const src of [a.prog||{}, b.prog||{}]){
+    for(const id in src){ const e = src[id]; if(!e || !(e.right||e.wrong||e.known||e.u)) continue; if((e.u||0) < r.resetAt) continue;
+      if(!prog[id] || entryWins(e, prog[id])) prog[id] = Object.assign({}, e); }
+  }
+  r.prog = prog; return r;
+}
+const progSig = st => JSON.stringify(Object.keys(st.prog).sort().map(k=>[k,st.prog[k]]));
 function readLocal(){ try{ const s = JSON.parse(localStorage.getItem(LS_KEY)); if(s && s.prog) return s; }catch(e){} return null; }
 function saveLocal(){ try{ localStorage.setItem(LS_KEY, JSON.stringify(S)); }catch(e){} }
 
@@ -217,6 +236,7 @@ async function flush(){
   if(writing){ saveT = setTimeout(flush, 400); return; }
   dirty = false; writing = true;
   try{
+    try{ const snap = await withTimeout(DOC.get(), 10000); if(snap.exists){ const c = snap.data(); if(c && c.prog){ const before = progSig(S); S = merge(S, c); if(progSig(S)!==before){ saveLocal(); if(!document.hidden) render(); } } } }catch(e){ if(e && e.code==='timeout') throw e; }
     const d = JSON.parse(JSON.stringify(S)); const js = JSON.stringify(d);
     if(js !== lastCloud){ await DOC.set(d); lastCloud = js; }
     retryMs = 3000; setSync(dirty ? 'saving' : 'ok');
@@ -233,13 +253,14 @@ function setSync(st){
   el.title = 'Postup se ukládá k tvému účtu a je stejný na všech zařízeních.';
 }
 document.addEventListener('visibilitychange', async () => {
-  if(MODE !== 'cloud') return;
-  if(document.visibilityState === 'hidden'){ flush(); return; }
+  if(document.visibilityState === 'hidden'){ if(MODE==='cloud') flush(); return; }
+  if(MODE !== 'cloud'){ tryCloud(); return; }
   if(dirty || writing) return;
   try{
-    const prev = lastCloud; const d = await cloudLoad();
-    if(d && d.prog && !dirty && !writing && lastCloud !== prev && (d.t||0) > (S.t||0)){
-      S = norm(d); cur = null; bag = []; render(); toast('Načteny změny z jiného zařízení');
+    const d = await cloudLoad();
+    if(d && d.prog && !dirty && !writing){
+      const before = progSig(S); S = merge(S, d);
+      if(progSig(S)!==before){ saveLocal(); bag = []; if(cur && !cur.firstDone) cur = null; render(); toast('Načteny změny z jiného zařízení'); }
     }
   }catch(e){}
 });
@@ -254,7 +275,7 @@ function ask(msg, okText='Ano', danger=false){
     document.body.appendChild(o);
   });
 }
-function P(id){ return S.prog[id] || (S.prog[id] = {streak:0, known:false, right:0, wrong:0}); }
+function P(id){ const p = S.prog[id] || (S.prog[id] = {streak:0, known:false, right:0, wrong:0, u:0}); return p; }
 function isKnown(id){ return !!(S.prog[id] && S.prog[id].known); }
 
 let view = 'practice';
@@ -296,7 +317,7 @@ function evaluate(){
   const p = P(q.id);
   let note = '';
   if(!cur.firstDone){
-    cur.firstDone = true;
+    cur.firstDone = true; p.u = Date.now();
     if(v==='ok'){
       p.streak++; p.right++; session.ok++;
       if(!p.known && p.streak>=NEED){ p.known=true; note=`🎉 ${NEED}× za sebou správně`+' – otázka se přesunula do „Umím“.'; toast('Přesunuto do „Umím“'); }
@@ -317,7 +338,7 @@ function evaluate(){
 function reveal(){
   const q = QBY[cur.id], p = P(q.id);
   if(!cur.firstDone){
-    cur.firstDone = true; p.streak=0; p.wrong++; session.bad++;
+    cur.firstDone = true; p.u = Date.now(); p.streak=0; p.wrong++; session.bad++;
     if(p.known){ p.known=false; toast('Vráceno do „Neumím“'); }
     save();
     cur.note = 'Zobrazila sis odpověď bez pokusu – počítá se jako chyba.';
@@ -332,7 +353,7 @@ function toggleOpt(k){
   cur.verdict = null; render();
 }
 function moveToUnknown(id){
-  const p=P(id); p.known=false; p.streak=0; save();
+  const p=P(id); p.known=false; p.streak=0; p.u=Date.now(); save();
 }
 
 /* ---------- Render ---------- */
@@ -553,13 +574,13 @@ function renderData(){
     f.text().then(importText).catch(()=>toast('Soubor není platná záloha'));
   };
   }
-  $('#reset').onclick=async ()=>{ if(!(await ask('Opravdu smazat veškerý postup?','Smazat',true))) return; S.prog={}; save(); cur=null; bag=[]; session={ok:0,bad:0}; toast('Postup vynulován'); render(); };
+  $('#reset').onclick=async ()=>{ if(!(await ask('Opravdu smazat veškerý postup?','Smazat',true))) return; S.prog={}; S.resetAt=Date.now(); save(); cur=null; bag=[]; session={ok:0,bad:0}; toast('Postup vynulován'); render(); };
 }
 
 async function importText(t){
   const d=JSON.parse(t); if(!d || typeof d.prog!=='object') throw 0;
   if(!(await ask('Nahradit současný postup zálohou?','Nahradit',true))) return;
-  S.prog=d.prog; save(); cur=null; bag=[]; toast('Záloha obnovena'); render();
+  const now=Date.now(); S.prog={}; for(const id in d.prog){ S.prog[id]=Object.assign({}, d.prog[id], {u:now}); } save(); cur=null; bag=[]; toast('Záloha obnovena'); render();
 }
 
 /* ---------- Ovládání ---------- */
@@ -574,6 +595,16 @@ document.addEventListener('keydown', e=>{
     const ev=$('#evalBtn'); if(ev && !ev.disabled) evaluate(); else if(cur.solved||cur.revealed||cur.firstDone){ nextQuestion(); render(); }
   } else if(k==='p'){ $('#whyBtn').click(); }
 });
+let tryingCloud = false;
+async function tryCloud(){
+  if(MODE==='cloud' || tryingCloud) return; tryingCloud = true;
+  try{
+    if(!DOC && !(await cloudInit())) return;
+    const d = await cloudLoad();
+    S = merge(S, d && d.prog ? d : null); MODE = 'cloud'; dirty = true; saveLocal(); flush(); setSync('saving'); render();
+  }catch(e){}finally{ tryingCloud = false; }
+}
+setInterval(()=>{ if(S && MODE!=='cloud' && !document.hidden) tryCloud(); }, 30000);
 async function boot(){
   $('#app').innerHTML = `<div class="panel empty"><div class="big">⏳</div><h3>Načítám otázky…</h3></div>`;
   try{
@@ -586,14 +617,14 @@ async function boot(){
   if(cloudOk){
     try{
       const d = await cloudLoad(); MODE = 'cloud';
-      if(d && d.prog){ S = norm(d); if(local && (local.t||0) > (S.t||0)){ S = norm(local); dirty = true; } }
-      else { S = norm(local); dirty = true; }   /* první spuštění: založ postup na účtu */
-    }catch(e){ MODE = 'local'; setTimeout(()=>toast('Účet se nepodařilo načíst – teď ukládám jen v tomto prohlížeči.'), 300); }
+      S = merge(d && d.prog ? d : null, local);
+      if(!(d && d.prog) || progSig(S) !== progSig(norm(d))) dirty = true;   /* doplň na účet, co je jen v tomto prohlížeči */
+    }catch(e){ MODE = 'local'; S = null; setTimeout(()=>toast('Účet se nepodařilo načíst – zkouším znovu…'), 300); }
   }
   if(!S) S = norm(local);
   /* otázky, které už splňují počet správných odpovědí za sebou, přesuň do Umím */
   let migrated = 0;
-  for(const id in S.prog){ const p = S.prog[id]; if(p && !p.known && (p.streak||0) >= NEED){ p.known = true; migrated++; } }
+  for(const id in S.prog){ const p = S.prog[id]; if(p && !p.known && (p.streak||0) >= NEED){ p.known = true; p.u = Date.now(); migrated++; } }
   if(migrated){ S.t = Date.now(); if(MODE==='cloud') dirty = true; setTimeout(()=>toast(`${migrated} ot. přesunuto do „Umím“ (stačí ${NEED}× za sebou)`), 400); }
   saveLocal(); if(MODE==='cloud' && dirty) flush();
   setSync(); render();
